@@ -1,8 +1,8 @@
 package rpc
 
 import (
+	schemaConnectV2 "buf.build/gen/go/open-feature/flagd/connectrpc/go/v2/flagd/evaluation/v2/evaluationv2connect"
 	v2 "buf.build/gen/go/open-feature/flagd/protocolbuffers/go/flagd/evaluation/v2"
-	"connectrpc.com/connect"
 	"context"
 )
 
@@ -17,36 +17,26 @@ type MockClient struct {
 	error error
 }
 
-func (m *MockClient) ResolveBoolean(context.Context, *connect.Request[v2.ResolveBooleanRequest]) (*connect.Response[v2.ResolveBooleanResponse], error) {
-	return &connect.Response[v2.ResolveBooleanResponse]{
-		Msg: &m.booleanResponse,
-	}, m.error
+func (m *MockClient) ResolveBoolean(context.Context, *v2.ResolveBooleanRequest) (*v2.ResolveBooleanResponse, error) {
+	return &m.booleanResponse, m.error
 }
 
-func (m *MockClient) ResolveString(context.Context, *connect.Request[v2.ResolveStringRequest]) (*connect.Response[v2.ResolveStringResponse], error) {
-	return &connect.Response[v2.ResolveStringResponse]{
-		Msg: &m.stringResponse,
-	}, m.error
+func (m *MockClient) ResolveString(context.Context, *v2.ResolveStringRequest) (*v2.ResolveStringResponse, error) {
+	return &m.stringResponse, m.error
 }
 
-func (m *MockClient) ResolveFloat(context.Context, *connect.Request[v2.ResolveFloatRequest]) (*connect.Response[v2.ResolveFloatResponse], error) {
-	return &connect.Response[v2.ResolveFloatResponse]{
-		Msg: &m.floatResponse,
-	}, m.error
+func (m *MockClient) ResolveFloat(context.Context, *v2.ResolveFloatRequest) (*v2.ResolveFloatResponse, error) {
+	return &m.floatResponse, m.error
 }
 
-func (m *MockClient) ResolveInt(context.Context, *connect.Request[v2.ResolveIntRequest]) (*connect.Response[v2.ResolveIntResponse], error) {
-	return &connect.Response[v2.ResolveIntResponse]{
-		Msg: &m.intResponse,
-	}, m.error
+func (m *MockClient) ResolveInt(context.Context, *v2.ResolveIntRequest) (*v2.ResolveIntResponse, error) {
+	return &m.intResponse, m.error
 }
 
-func (m *MockClient) ResolveObject(context.Context, *connect.Request[v2.ResolveObjectRequest]) (*connect.Response[v2.ResolveObjectResponse], error) {
-	return &connect.Response[v2.ResolveObjectResponse]{
-		Msg: &m.objResponse,
-	}, m.error
+func (m *MockClient) ResolveObject(context.Context, *v2.ResolveObjectRequest) (*v2.ResolveObjectResponse, error) {
+	return &m.objResponse, m.error
 }
 
-func (m *MockClient) EventStream(context.Context, *connect.Request[v2.EventStreamRequest]) (*connect.ServerStreamForClient[v2.EventStreamResponse], error) {
-	return &connect.ServerStreamForClient[v2.EventStreamResponse]{}, m.error
+func (m *MockClient) EventStream(context.Context, *v2.EventStreamRequest) (schemaConnectV2.ServiceEventStreamClientStream, error) {
+	return schemaConnectV2.ServiceEventStreamClientStream{}, m.error
 }

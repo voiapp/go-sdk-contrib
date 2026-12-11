@@ -6,8 +6,10 @@ import (
 	"strings"
 	"testing"
 
-	schemaConnectV2 "buf.build/gen/go/open-feature/flagd/connectrpc/go/flagd/evaluation/v2/evaluationv2connect"
+	schemaConnectV2 "buf.build/gen/go/open-feature/flagd/connectrpc/go/v2/flagd/evaluation/v2/evaluationv2connect"
 	v2 "buf.build/gen/go/open-feature/flagd/protocolbuffers/go/flagd/evaluation/v2"
+	"connectrpc.com/connect/v2"
+	"connectrpc.com/connect/v2/connecthttp"
 	"github.com/go-logr/logr"
 	"github.com/google/go-cmp/cmp"
 	"github.com/google/go-cmp/cmp/cmpopts"
@@ -903,7 +905,7 @@ func TestService_isInitialised(t *testing.T) {
 		{
 			name: "initialised",
 			fields: fields{
-				client: schemaConnectV2.NewServiceClient(http.DefaultClient, ""),
+				client: schemaConnectV2.NewServiceClient(connect.NewClient(connecthttp.NewTransport(http.DefaultClient, ""))),
 			},
 			want: true,
 		},
