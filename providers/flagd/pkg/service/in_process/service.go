@@ -55,9 +55,10 @@ type InProcess struct {
 	shutdownOnce     sync.Once
 
 	// Stateless coordination using sync.Once
-	initOnce            sync.Once
-	sendReadyOnNextData sync.Once
-	staleTimer          *staleTimer
+	initOnce   sync.Once
+	readyMu    sync.Mutex
+	ready      bool
+	staleTimer *staleTimer
 }
 
 // shutdownChannels groups all shutdown-related channels
@@ -109,6 +110,7 @@ type Configuration struct {
 	Selector                string
 	TLSEnabled              bool
 	OfflineFlagSource       string
+	OfflinePollMs           int
 	CustomSyncProvider      isync.ISync
 	CustomSyncProviderUri   string
 	GrpcDialOptionsOverride []googlegrpc.DialOption
@@ -118,6 +120,8 @@ type Configuration struct {
 	RetryBackOffMaxMs       int
 	FatalStatusCodes        []string
 	DeadlineMs              int
+	StreamDeadlineMs        int
+	KeepAliveTime           int64
 }
 
 // EventSync interface for sync providers that support events
@@ -145,16 +149,15 @@ func NewInProcessService(cfg Configuration) *InProcess {
 	flagStore.FlagSources = append(flagStore.FlagSources, uri)
 
 	return &InProcess{
-		evaluator:           evaluator.NewJSON(log, flagStore),
-		flagStore:           flagStore,
-		syncProvider:        syncProvider,
-		logger:              log,
-		configuration:       cfg,
-		serviceMetadata:     createServiceMetadata(cfg),
-		events:              make(chan of.Event, eventChannelBuffer),
-		staleTimer:          newStaleTimer(),
-		sendReadyOnNextData: sync.Once{}, // Armed and ready to fire on first data
-		deadlineMs:          cfg.DeadlineMs,
+		evaluator:       evaluator.NewJSON(log, flagStore),
+		flagStore:       flagStore,
+		syncProvider:    syncProvider,
+		logger:          log,
+		configuration:   cfg,
+		serviceMetadata: createServiceMetadata(cfg),
+		events:          make(chan of.Event, eventChannelBuffer),
+		staleTimer:      newStaleTimer(),
+		deadlineMs:      cfg.DeadlineMs,
 	}
 }
 
@@ -234,9 +237,10 @@ func (i *InProcess) runEventSyncMonitor() {
 func (i *InProcess) handleSyncEvent(event SyncEvent) {
 	switch event.event {
 	case of.ProviderError:
+		i.readyMu.Lock()
+		i.ready = false
+		i.readyMu.Unlock()
 		i.handleProviderError()
-		// Reset the sync.Once so it can fire again on recovery
-		i.sendReadyOnNextData = sync.Once{}
 	case of.ProviderReady:
 		i.handleProviderReady()
 	}
@@ -333,6 +337,9 @@ func (i *InProcess) processSyncData(data isync.DataSync) {
 
 	err = i.evaluator.SetState(data)
 	if err != nil {
+		i.readyMu.Lock()
+		i.ready = false
+		i.readyMu.Unlock()
 		i.events <- of.Event{
 			ProviderName:         providerName,
 			EventType:            of.ProviderError,
@@ -344,10 +351,18 @@ func (i *InProcess) processSyncData(data isync.DataSync) {
 	// Stop stale timer - we've successfully received and processed data
 	i.staleTimer.stop()
 
-	// Send ready event using sync.Once - handles initial ready and recovery automatically
-	i.sendReadyOnNextData.Do(func() {
+	// Send ready event if not already sent - handles initial ready and recovery automatically
+	var sendReady bool
+	i.readyMu.Lock()
+	if !i.ready {
+		i.ready = true
+		sendReady = true
+	}
+	i.readyMu.Unlock()
+
+	if sendReady {
 		i.events <- of.Event{ProviderName: providerName, EventType: of.ProviderReady}
-	})
+	}
 
 	// Handle initialization completion (only happens once ever)
 	i.initOnce.Do(func() {
@@ -719,11 +734,7 @@ func createSyncProvider(cfg Configuration, log *logger.Logger) (isync.ISync, str
 
 	if cfg.OfflineFlagSource != "" {
 		log.Info("using file sync provider with source: " + cfg.OfflineFlagSource)
-		return &file.Sync{
-			URI:    cfg.OfflineFlagSource,
-			Logger: log,
-			Mux:    &sync.RWMutex{},
-		}, cfg.OfflineFlagSource
+		return file.NewFileSync(cfg.OfflineFlagSource, file.FILEINFO, cfg.OfflinePollMs, log), cfg.OfflineFlagSource
 	}
 
 	// Default to gRPC sync provider
@@ -742,6 +753,8 @@ func createSyncProvider(cfg Configuration, log *logger.Logger) (isync.ISync, str
 		FatalStatusCodes:        cfg.FatalStatusCodes,
 		RetryBackOffMaxMs:       cfg.RetryBackOffMaxMs,
 		RetryBackOffMs:          cfg.RetryBackOffMs,
+		StreamDeadlineMs:        cfg.StreamDeadlineMs,
+		KeepAliveTime:           cfg.KeepAliveTime,
 	}, uri
 }
 
